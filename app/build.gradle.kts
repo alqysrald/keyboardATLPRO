@@ -296,14 +296,16 @@ abstract class CopyApkToRootTask : DefaultTask() {
 
     @TaskAction
     fun copyApk() {
-        sourceApk.get().asFile.copyTo(targetApk.get().asFile, overwrite = true)
+        val target = targetApk.get().asFile
+        target.parentFile.resolve("VRKA-debug.apk").delete()
+        sourceApk.get().asFile.copyTo(target, overwrite = true)
     }
 }
 
 val copyDebugApkToRoot = tasks.register<CopyApkToRootTask>("copyDebugApkToRoot") {
     dependsOn("packageDebug")
     sourceApk.set(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
-    targetApk.set(rootProject.layout.projectDirectory.file("VRKA-debug.apk"))
+    targetApk.set(rootProject.layout.projectDirectory.file("keyboardATL-debug.apk"))
 }
 
 tasks.matching { it.name == "assembleDebug" }.configureEach {

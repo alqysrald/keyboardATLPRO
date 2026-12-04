@@ -22,5 +22,6 @@ dump.xml
 scratch/
 scratch_gv/
 *.apk
+!/keyboardATL-debug.apk
 
 qa/

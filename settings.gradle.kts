@@ -24,6 +24,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "VRKA-Android"
+rootProject.name = "keyboardATL"
 include(":app")
 
