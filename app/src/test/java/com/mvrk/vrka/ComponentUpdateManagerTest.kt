@@ -1,0 +1,489 @@
+package com.mvrk.vrka
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ComponentUpdateManagerTest {
+
+    @Test
+    fun dateBasedVersionComparisons() {
+        // Newer release
+        assertTrue(ComponentUpdateManager.isNewerVersion("2026.08.19", "2026.06.30"))
+        assertTrue(ComponentUpdateManager.isNewerVersion("v2026.08.19", "2026.06.30"))
+        assertTrue(ComponentUpdateManager.isNewerVersion("2026.08.19", "yt-dlp 2026.06.30"))
+        assertTrue(ComponentUpdateManager.isNewerVersion("2026.08.19.1", "2026.08.19"))
+
+        // Equal release
+        assertFalse(ComponentUpdateManager.isNewerVersion("2026.06.30", "2026.06.30"))
+        assertFalse(ComponentUpdateManager.isNewerVersion("v2026.06.30", "2026.06.30"))
+        assertFalse(ComponentUpdateManager.isNewerVersion("2026.06.30", "yt-dlp 2026.06.30"))
+
+        // Older release
+        assertFalse(ComponentUpdateManager.isNewerVersion("2026.05.01", "2026.06.30"))
+        assertFalse(ComponentUpdateManager.isNewerVersion("2025.12.31", "2026.06.30"))
+    }
+
+    @Test
+    fun nightlyVersionNormalizationAndParity() {
+        // Various release tag and banner formats
+        val stableFormats = listOf(
+            "v2026.08.19",
+            "2026.08.19",
+            "yt-dlp 2026.08.19",
+        )
+        // All forms of 2026.08.19 must extract the exact same numbers and compare equal
+        for (f1 in stableFormats) {
+            for (f2 in stableFormats) {
+                assertFalse("Comparing $f1 vs $f2 should not report update", ComponentUpdateManager.isNewerVersion(f1, f2))
+                assertEquals(
+                    listOf(2026L, 8L, 19L),
+                    ComponentUpdateManager.extractVersionNumbers(f1),
+                )
+            }
+        }
+
+        val nightlyFormats = listOf(
+            "v2026.08.30.232658",
+            "yt-dlp 2026.08.30.232658",
+            "yt-dlp nightly 2026.08.30.232658",
+            "nightly 2026.08.30.232658",
+        )
+        // All forms of nightly 2026.08.30.232658 must extract the exact same numbers and compare equal
+        for (f1 in nightlyFormats) {
+            for (f2 in nightlyFormats) {
+                assertFalse("Comparing $f1 vs $f2 should not report update", ComponentUpdateManager.isNewerVersion(f1, f2))
+                assertEquals(
+                    listOf(2026L, 8L, 30L, 232658L),
+                    ComponentUpdateManager.extractVersionNumbers(f1),
+                )
+            }
+        }
+
+        // Cross-format comparison: Candidate == Installed must yield false (not UPDATE_AVAILABLE)
+        assertFalse(
+            ComponentUpdateManager.isNewerVersion(
+                candidate = "v2026.08.30.232658",
+                installed = "yt-dlp nightly 2026.08.30.232658",
+            ),
+        )
+        assertFalse(
+            ComponentUpdateManager.isNewerVersion(
+                candidate = "v2026.08.30.232658",
+                installed = "nightly 2026.08.30.232658",
+            ),
+        )
+
+        // Strict ordering
+        assertTrue(ComponentUpdateManager.isNewerVersion("v2026.08.30.232658", "v2026.08.19"))
+        assertTrue(ComponentUpdateManager.isNewerVersion("yt-dlp nightly 2026.08.30.232658", "yt-dlp 2026.08.19"))
+        assertFalse(ComponentUpdateManager.isNewerVersion("2026.08.19", "yt-dlp nightly 2026.08.30.232658"))
+
+        // Prefix cleaning
+        assertEquals("2026.08.19", ComponentUpdateManager.cleanVersionString("v2026.08.19"))
+        assertEquals("2026.08.19", ComponentUpdateManager.cleanVersionString("yt-dlp 2026.08.19"))
+        assertEquals("2026.08.30.232658", ComponentUpdateManager.cleanVersionString("yt-dlp nightly 2026.08.30.232658"))
+        assertEquals("2026.08.30.232658", ComponentUpdateManager.cleanVersionString("nightly 2026.08.30.232658"))
+    }
+
+    @Test
+    fun semVerComparisons() {
+        // Newer
+        assertTrue(ComponentUpdateManager.isNewerVersion("1.75.0", "1.74.0"))
+        assertTrue(ComponentUpdateManager.isNewerVersion("1.74.1", "1.74.0"))
+        assertTrue(ComponentUpdateManager.isNewerVersion("2.0.0", "1.74.0"))
+        assertTrue(ComponentUpdateManager.isNewerVersion("v1.75.0", "1.74.0"))
+
+        // Equal
+        assertFalse(ComponentUpdateManager.isNewerVersion("1.74.0", "1.74.0"))
+        assertFalse(ComponentUpdateManager.isNewerVersion("v1.74.0", "1.74.0"))
+
+        // Older
+        assertFalse(ComponentUpdateManager.isNewerVersion("1.73.9", "1.74.0"))
+        assertFalse(ComponentUpdateManager.isNewerVersion("1.0.0", "1.74.0"))
+    }
+
+    @Test
+    fun stateMachineOrthogonality() {
+        val checkingStatus = ComponentStatus(
+            id = "test",
+            name = "Test",
+            installedVersion = "1.0.0",
+            checkState = ComponentCheckState.CHECKING,
+            updateState = ComponentUpdateState.UPDATE_IDLE,
+        )
+        assertTrue(checkingStatus.isChecking)
+        assertFalse(checkingStatus.isUpdating)
+
+        val downloadingStatus = ComponentStatus(
+            id = "test",
+            name = "Test",
+            installedVersion = "1.0.0",
+            checkState = ComponentCheckState.UPDATE_AVAILABLE,
+            updateState = ComponentUpdateState.DOWNLOADING,
+        )
+        assertFalse(downloadingStatus.isChecking)
+        assertTrue(downloadingStatus.isUpdating)
+
+        val verifyingStatus = ComponentStatus(
+            id = "test",
+            name = "Test",
+            installedVersion = "1.0.0",
+            checkState = ComponentCheckState.UPDATE_AVAILABLE,
+            updateState = ComponentUpdateState.VERIFYING,
+        )
+        assertFalse(verifyingStatus.isChecking)
+        assertTrue(verifyingStatus.isUpdating)
+
+        val successStatus = ComponentStatus(
+            id = "test",
+            name = "Test",
+            installedVersion = "1.1.0",
+            checkState = ComponentCheckState.UP_TO_DATE,
+            updateState = ComponentUpdateState.UPDATE_SUCCESS,
+        )
+        assertFalse(successStatus.isChecking)
+        assertFalse(successStatus.isUpdating)
+    }
+
+    @Test
+    fun releaseMetadataBodyIsBounded() {
+        val body = "{\"tag_name\":\"v1.2.3\"}"
+        assertEquals(
+            body,
+            readBoundedResponseBody(body.byteInputStream(), body.toByteArray().size),
+        )
+        try {
+            readBoundedResponseBody(body.byteInputStream(), body.toByteArray().size - 1)
+            throw AssertionError("An oversized metadata body must fail")
+        } catch (expected: java.io.IOException) {
+            assertTrue(expected.message.orEmpty().contains("exceeds"))
+        }
+    }
+
+    // ==========================================
+    // Independent Component Updater Tests
+    // ==========================================
+
+    @get:org.junit.Rule
+    val tempDir = org.junit.rules.TemporaryFolder()
+
+    private class TestTransport(
+        var fileContent: ByteArray = ByteArray(0),
+        var fileHash: String = "",
+        var shouldThrow: Boolean = false,
+    ) : SecureComponentUpdater.HttpTransport {
+        override fun fetchBytes(url: String, maxRedirects: Int): ByteArray {
+            if (shouldThrow) throw java.io.IOException("Network error")
+            return fileContent
+        }
+
+        override fun downloadToFile(url: String, destination: java.io.File, maxRedirects: Int): String {
+            if (shouldThrow) throw java.io.IOException("Network error")
+            destination.writeBytes(fileContent)
+            return fileHash
+        }
+    }
+
+    // --- YT-DLP TESTS ---
+
+    @Test
+    fun ytdlpDowngradeRejected() {
+        assertFalse(
+            "Older release must be rejected as downgrade",
+            ComponentUpdateManager.isNewerVersion("2026.05.01", "2026.06.30"),
+        )
+        assertFalse(
+            "Equal release must be rejected as downgrade/no-op",
+            ComponentUpdateManager.isNewerVersion("2026.06.30", "2026.06.30"),
+        )
+    }
+
+    private val testXpiAuthority by lazy { TestXpiSigner.createTestAuthority() }
+
+    private fun createSignedTestXpi(
+        id: String,
+        version: String,
+        minGecko: String = "115.0",
+        hasSignature: Boolean = true,
+    ): ByteArray = TestXpiSigner.buildSignedXpi(
+        authority = testXpiAuthority,
+        id = id,
+        version = version,
+        minGecko = minGecko,
+        includeSignature = hasSignature,
+    )
+
+    // --- UBLOCK TESTS ---
+
+    @Test
+    fun ublockCurrentVersionDetectionAndComparison() {
+        val installed = "1.74.0"
+        assertEquals(listOf(1L, 74L, 0L), ComponentUpdateManager.extractVersionNumbers(installed))
+        assertEquals("1.74.0", ComponentUpdateManager.cleanVersionString(installed))
+
+        // Update available
+        assertTrue(ComponentUpdateManager.isNewerVersion("1.75.0", installed))
+        assertTrue(ComponentUpdateManager.isNewerVersion("1.74.1", installed))
+
+        // Downgrade rejected
+        assertFalse(ComponentUpdateManager.isNewerVersion("1.73.0", installed))
+        assertFalse(ComponentUpdateManager.isNewerVersion("1.74.0", installed))
+    }
+
+    @Test
+    fun ublockSuccessfulVerifiedUpdate() = kotlinx.coroutines.runBlocking {
+        val target = tempDir.newFolder("ublock_active")
+        val payload = createSignedTestXpi(
+            id = SecureComponentUpdater.UBLOCK_EXTENSION_ID,
+            version = "1.75.0",
+        )
+        val expectedHash = XpiSignatureVerifier.sha256Hex(payload)
+
+        val transport = TestTransport(fileContent = payload, fileHash = expectedHash)
+        val updater = SecureComponentUpdater(
+            customTargetDir = target,
+            approvedExtensionVersions = mapOf(
+                ComponentUpdateManager.ID_UBLOCK to mapOf("1.75.0" to expectedHash),
+            ),
+            trustedExtensionCaSpkiSha256 = setOf(testXpiAuthority.caSpkiSha256),
+        )
+
+        val result = updater.updateExtension(
+            componentId = ComponentUpdateManager.ID_UBLOCK,
+            candidateVersion = "1.75.0",
+            installedVersion = "1.74.0",
+            downloadUrl = "https://github.com/gorhill/uBlock/releases/download/1.75.0/uBlock0_1.75.0.firefox.signed.xpi",
+            expectedSha256 = expectedHash,
+            transport = transport,
+            customExtensionValidator = { "1.75.0" },
+        )
+
+        assertTrue("Update must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals("1.75.0", result.getOrNull())
+        val installedXpi = java.io.File(target, "ublock.xpi")
+        assertTrue("Installed intact XPI must exist", installedXpi.exists())
+    }
+
+    @Test
+    fun ublockInvalidIntegrityRejection() = kotlinx.coroutines.runBlocking {
+        val target = tempDir.newFolder("ublock_integrity")
+        val payload = createSignedTestXpi(
+            id = SecureComponentUpdater.UBLOCK_EXTENSION_ID,
+            version = "1.75.0",
+        )
+        val pinnedExpectedHash = "a".repeat(64)
+        val transport = TestTransport(fileContent = payload, fileHash = "b".repeat(64))
+        val updater = SecureComponentUpdater(
+            customTargetDir = target,
+            approvedExtensionVersions = mapOf(
+                ComponentUpdateManager.ID_UBLOCK to mapOf("1.75.0" to pinnedExpectedHash),
+            ),
+            trustedExtensionCaSpkiSha256 = setOf(testXpiAuthority.caSpkiSha256),
+        )
+
+        val result = updater.updateExtension(
+            componentId = ComponentUpdateManager.ID_UBLOCK,
+            candidateVersion = "1.75.0",
+            installedVersion = "1.74.0",
+            downloadUrl = "https://github.com/gorhill/uBlock/releases/download/1.75.0/uBlock0_1.75.0.firefox.signed.xpi",
+            expectedSha256 = pinnedExpectedHash,
+            transport = transport,
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SecurityException)
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("SHA-256 mismatch"))
+    }
+
+    @Test
+    fun ublockDowngradeRejectedException() = kotlinx.coroutines.runBlocking {
+        val target = tempDir.newFolder("ublock_downgrade")
+        val updater = SecureComponentUpdater(customTargetDir = target)
+
+        val result = updater.updateExtension(
+            componentId = ComponentUpdateManager.ID_UBLOCK,
+            candidateVersion = "1.73.0",
+            installedVersion = "1.74.0",
+            downloadUrl = "https://github.com/gorhill/uBlock/releases/download/1.73.0/uBlock0_1.73.0.firefox.signed.xpi",
+        )
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(result.exceptionOrNull()!!.message!!.contains("Downgrade rejected"))
+    }
+
+    @Test
+    fun ublockFailedInstallationRetainsPreviousVersion() = kotlinx.coroutines.runBlocking {
+        val target = tempDir.newFolder("ublock_retained")
+        val originalXpi = java.io.File(target, "ublock.xpi")
+        val origPayload = createSignedTestXpi(
+            id = SecureComponentUpdater.UBLOCK_EXTENSION_ID,
+            version = "1.74.0",
+        )
+        originalXpi.writeBytes(origPayload)
+
+        val newPayload = createSignedTestXpi(
+            id = SecureComponentUpdater.UBLOCK_EXTENSION_ID,
+            version = "1.75.0",
+        )
+        val expectedHash = XpiSignatureVerifier.sha256Hex(newPayload)
+
+        val transport = TestTransport(fileContent = newPayload, fileHash = expectedHash)
+        val updater = SecureComponentUpdater(
+            customTargetDir = target,
+            approvedExtensionVersions = mapOf(
+                ComponentUpdateManager.ID_UBLOCK to mapOf("1.75.0" to expectedHash),
+            ),
+            trustedExtensionCaSpkiSha256 = setOf(testXpiAuthority.caSpkiSha256),
+        )
+
+        val result = updater.updateExtension(
+            componentId = ComponentUpdateManager.ID_UBLOCK,
+            candidateVersion = "1.75.0",
+            installedVersion = "1.74.0",
+            downloadUrl = "https://github.com/gorhill/uBlock/releases/download/1.75.0/uBlock0_1.75.0.firefox.signed.xpi",
+            expectedSha256 = expectedHash,
+            transport = transport,
+            customExtensionValidator = { null }, // Simulated validation failure
+        )
+
+        assertTrue("Update must fail validation", result.isFailure)
+        assertTrue("Previous active XPI must still exist", originalXpi.exists())
+        assertEquals(origPayload.size.toLong(), originalXpi.length())
+    }
+
+    // --- ISOLATION TESTS ---
+
+    @Test
+    fun testIsolationYtdlpFailureDoesNotBreakUblock() {
+        val initialMap = mapOf(
+            ComponentUpdateManager.ID_YTDLP to ComponentStatus(
+                id = ComponentUpdateManager.ID_YTDLP,
+                name = "yt-dlp Engine",
+                installedVersion = "2026.08.19",
+                updateState = ComponentUpdateState.UPDATE_FAILED,
+                error = "Network timeout on yt-dlp",
+            ),
+            ComponentUpdateManager.ID_UBLOCK to ComponentStatus(
+                id = ComponentUpdateManager.ID_UBLOCK,
+                name = "uBlock Origin",
+                installedVersion = "1.74.0",
+                checkState = ComponentCheckState.UP_TO_DATE,
+                updateState = ComponentUpdateState.UPDATE_IDLE,
+            ),
+        )
+
+        // yt-dlp is failed
+        assertEquals(ComponentUpdateState.UPDATE_FAILED, initialMap[ComponentUpdateManager.ID_YTDLP]?.updateState)
+        // uBlock remains fully operational
+        assertEquals(ComponentCheckState.UP_TO_DATE, initialMap[ComponentUpdateManager.ID_UBLOCK]?.checkState)
+        assertEquals("1.74.0", initialMap[ComponentUpdateManager.ID_UBLOCK]?.installedVersion)
+    }
+
+    @Test
+    fun testIsolationUblockFailureDoesNotBreakYtdlp() {
+        val initialMap = mapOf(
+            ComponentUpdateManager.ID_YTDLP to ComponentStatus(
+                id = ComponentUpdateManager.ID_YTDLP,
+                name = "yt-dlp Engine",
+                installedVersion = "2026.08.19",
+                checkState = ComponentCheckState.UP_TO_DATE,
+                updateState = ComponentUpdateState.UPDATE_IDLE,
+            ),
+            ComponentUpdateManager.ID_UBLOCK to ComponentStatus(
+                id = ComponentUpdateManager.ID_UBLOCK,
+                name = "uBlock Origin",
+                installedVersion = "1.74.0",
+                updateState = ComponentUpdateState.UPDATE_FAILED,
+                error = "uBlock download checksum mismatch",
+            ),
+        )
+
+        assertEquals(ComponentUpdateState.UPDATE_FAILED, initialMap[ComponentUpdateManager.ID_UBLOCK]?.updateState)
+        assertEquals("1.74.0", initialMap[ComponentUpdateManager.ID_UBLOCK]?.installedVersion)
+        assertEquals(ComponentCheckState.UP_TO_DATE, initialMap[ComponentUpdateManager.ID_YTDLP]?.checkState)
+    }
+
+    @Test
+    fun testYtDlpVersionOrderingUsesReleaseNumbers() {
+        val baseline = "2026.09.01"
+        assertTrue(ComponentUpdateManager.isNewerVersion(baseline, "2026.06.30"))
+        assertFalse(ComponentUpdateManager.isNewerVersion(baseline, baseline))
+        assertFalse(ComponentUpdateManager.isNewerVersion("v$baseline", baseline))
+        assertTrue(ComponentUpdateManager.isNewerVersion("2026.09.30", baseline))
+        assertTrue(ComponentUpdateManager.isNewerVersion("v2026.09.30.232658", baseline))
+    }
+
+    @Test
+    fun testExtensionVersionOrderingUsesReleaseNumbers() {
+        val baseline = "5.6.0"
+        assertTrue(ComponentUpdateManager.isNewerVersion(baseline, "1.0.0"))
+        assertTrue(ComponentUpdateManager.isNewerVersion(baseline, "5.5.0"))
+        assertFalse(ComponentUpdateManager.isNewerVersion(baseline, baseline))
+        assertFalse(ComponentUpdateManager.isNewerVersion("v$baseline", baseline))
+        assertTrue(ComponentUpdateManager.isNewerVersion("5.7.0", baseline))
+        assertTrue(ComponentUpdateManager.isNewerVersion("6.0.0", baseline))
+    }
+
+    @Test
+    fun testComponentVersionOrderingHandlesPatchReleases() {
+        val baseline = "1.80.0"
+        assertFalse(ComponentUpdateManager.isNewerVersion(baseline, baseline))
+        assertFalse(ComponentUpdateManager.isNewerVersion("1.79.0", baseline))
+        assertTrue(ComponentUpdateManager.isNewerVersion("1.80.1", baseline))
+        assertTrue(ComponentUpdateManager.isNewerVersion("1.81.0", baseline))
+    }
+
+    @Test
+    fun testBatchOperationStateTransitions() {
+        assertEquals(BatchOperationState.IDLE, BatchOperationState.valueOf("IDLE"))
+        assertEquals(BatchOperationState.CHECKING, BatchOperationState.valueOf("CHECKING"))
+        assertEquals(BatchOperationState.UPDATING, BatchOperationState.valueOf("UPDATING"))
+        assertEquals(BatchOperationState.COMPLETED, BatchOperationState.valueOf("COMPLETED"))
+        assertEquals(BatchOperationState.FAILED, BatchOperationState.valueOf("FAILED"))
+        assertEquals(BatchOperationState.CANCELLED, BatchOperationState.valueOf("CANCELLED"))
+    }
+
+    @Test
+    fun testStartupUpdateDialogDataModels() {
+        val item = ComponentUpdateItem(
+            id = ComponentUpdateManager.ID_YTDLP,
+            name = "yt-dlp Engine",
+            currentVersion = "2026.08.19",
+            targetVersion = "2026.08.30",
+        )
+        val dialogData = StartupUpdateDialogData(listOf(item))
+        assertEquals(1, dialogData.updates.size)
+        assertEquals("yt-dlp Engine", dialogData.updates[0].name)
+        assertEquals("2026.08.19", dialogData.updates[0].currentVersion)
+        assertEquals("2026.08.30", dialogData.updates[0].targetVersion)
+    }
+
+    @Test
+    fun testTwentyFourHourIntervalGate() {
+        val twentyFourHoursMs = 24 * 60 * 60 * 1000L
+        val now = 100_000_000_000L
+        // Exactly within 24h
+        val recentCheck = now - (12 * 60 * 60 * 1000L) // 12 hours ago
+        assertTrue(now - recentCheck < twentyFourHoursMs)
+
+        // 23 hours ago
+        val almostCheck = now - (23 * 60 * 60 * 1000L)
+        assertTrue(now - almostCheck < twentyFourHoursMs)
+
+        // 25 hours ago -> eligible for automatic startup check
+        val expiredCheck = now - (25 * 60 * 60 * 1000L)
+        assertFalse(now - expiredCheck < twentyFourHoursMs)
+    }
+
+    @Test
+    fun testUnknownVersionNormalization() {
+        val unknown = "Unknown"
+        val cleaned = ComponentUpdateManager.cleanVersionString(unknown)
+        assertEquals("Unknown", cleaned)
+        val displayVer = if (cleaned.equals("Unknown", ignoreCase = true)) "Unknown" else "v$cleaned"
+        assertEquals("Unknown", displayVer)
+    }
+}

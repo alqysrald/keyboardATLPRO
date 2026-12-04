@@ -1,0 +1,12 @@
+VRKA Android is a native media downloader and passive web stream discovery application for Android devices (API 26-36, arm64-v8a).
+
+Built with Jetpack Compose, Kotlin Coroutines, yt-dlp, FFmpeg, and Mozilla GeckoView, VRKA performs extraction and media processing directly on your device. When an eligible direct extraction fails, GeckoView can load the page in an ephemeral private session with uBlock Origin and hand a selected stream back to yt-dlp.
+
+Key Features:
+- Direct yt-dlp extraction with Video resolution selection (up to 2160p / Best, Prefer 60 FPS), Audio extraction (MP3 128-320 kbps, Opus, WAV), JPG cover-art embedding, subtitles on the yt-dlp path, trimming, playlist ranges, and optional H.264 compatibility mode.
+- Durable pause and resume across restarts (Room v3 checkpoints, 64 KiB overlap verification, expired-link refresh) and hardened multi-connection HTTP for eligible direct links.
+- Browser Fallback via private GeckoView + uBlock Origin + VRKA Media Detector with multi-candidate failover, interactive challenge prompts, origin-scoped credentials, and yt-dlp handoff.
+- Android 16 Live Alerts and Classic progress notifications (one notification per download, unified permission readiness) plus a 5-second transient Queue summary strip off the Queue tab.
+- Searchable 10-section Settings with Light, Dark, AMOLED, and System themes, Space Mono or System fonts, 14 languages (with Arabic RTL), verified in-app component updates (Check All Updates and sequential Update All for yt-dlp and uBlock Origin), and crash-safe MediaStore/SAF saving.
+- Cryptographically verified OpenPGP self-updater (pinned RSA-4096 anchor), strict option allowlist for custom yt-dlp command templates, and developer-gated SHA-256 custom runtime support.
+- Local processing with no application analytics or crash-reporting SDKs.

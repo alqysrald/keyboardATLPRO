@@ -1,0 +1,7 @@
+VRKA Android 5.0.2
+
+- Fixed in-app application update detection and APK selection.
+- Improved background application updates with persistent WorkManager downloads.
+- Added retry handling for temporary network failures and connection interruptions.
+- Improved APK staging, verification, and update-ready notification handling.
+- Improved update installation and recovery behavior.
